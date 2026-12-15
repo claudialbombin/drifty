@@ -7,6 +7,8 @@ import { MEMORY_MAY_BE_ON_STORAGE_KEY } from "../memory/memoryBeta";
 import { useMemoryMarkdownExport } from "../memory/memoryExport";
 import { MemorySettings } from "./MemorySettings";
 
+const native = vi.hoisted(() => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/api/core", async (original) => ({ ...await original<typeof import("@tauri-apps/api/core")>(), invoke: native.invoke }));
 const lease = "aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa";
 type Options = { recording?: boolean; allowedApps?: string[]; general?: boolean; memoryApps?: string[]; sites?: string[]; enabled?: boolean; keys?: { anthropic: boolean; cloud: boolean }; supported?: boolean; engine?: Record<string, unknown>; hours?: number };
 function setup({ recording = true, allowedApps = ["slack"], general = false, memoryApps = [], sites = [], enabled = false, keys = { anthropic: true, cloud: false }, supported = true, engine = {}, hours = 24 }: Options = {},
@@ -43,7 +45,10 @@ function setup({ recording = true, allowedApps = ["slack"], general = false, mem
 const memorySwitch = () => screen.findByRole("switch", { name: "Remember what I see while working" });
 const configured = (invoke: ReturnType<typeof setup>["invoke"]) => invoke.mock.calls.filter(([name]) => name === "memory_configure").map(([, args]) => args);
 const lastConfigured = (invoke: ReturnType<typeof setup>["invoke"]) => { const all = configured(invoke); return all[all.length - 1]; };
-beforeEach(() => window.localStorage.clear());
+beforeEach(() => {
+  window.localStorage.clear();
+  native.invoke.mockReset().mockResolvedValue({ phase: "missing", received: 0, total: 100 });
+});
 afterEach(cleanup);
 
 describe("Settings › Automatic memory", () => {
@@ -130,6 +135,18 @@ describe("Settings › Automatic memory", () => {
     setup({ supported: false });
     await screen.findByText("Memory engine");
     expect(((await memorySwitch()) as HTMLButtonElement).disabled).toBe(true);
+  });
+  it("asks for no setup on a Mac that cannot run the memory engine", async () => {
+    native.invoke.mockResolvedValue({ phase: "unsupported", received: 0, total: 0 });
+    setup({ supported: false, recording: false, keys: { anthropic: false, cloud: false } });
+    await screen.findByText(/Not available on this Mac/);
+    await waitFor(() => expect(screen.queryByText("Needed to turn on")).toBeNull());
+    expect(screen.queryByRole("button", { name: "Download" })).toBeNull();
+    expect(((await memorySwitch()) as HTMLButtonElement).disabled).toBe(true);
+    cleanup();
+    setup({ supported: false, keys: { anthropic: true, cloud: true } });
+    await screen.findByText(/Not available on this Mac/);
+    await waitFor(() => expect(screen.queryByLabelText("AI processing")).toBeNull());
   });
   it("links to the exclusion list before enabling memory and folds the reading details", async () => {
     const openExclusions = vi.fn();
