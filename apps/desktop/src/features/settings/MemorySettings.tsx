@@ -172,6 +172,9 @@ export function MemorySettings({ client, onOpenAiSettings, onOpenScreenRecording
       throw reason;
     }
   }, [client]);
+  // This Mac cannot run the engine at all, so setting up the rest would not help.
+  const [engineUnsupported, setEngineUnsupported] = useState(false);
+  const noteUnsupported = useCallback(() => setEngineUnsupported(true), []);
   const engineReady = useCallback(() => { void refresh().catch(() => undefined); }, [refresh]);
   useEffect(() => {
     if (!client.isDesktop()) return;
@@ -219,7 +222,7 @@ export function MemorySettings({ client, onOpenAiSettings, onOpenScreenRecording
   // reports its route once running; before that, a Drifty Cloud session decides it.
   const routeChoice = Boolean(keys?.cloud && keys.anthropic);
   const cloudRoute = routeChoice ? current?.preferences.ownKey !== true : current?.route ? current.route.kind === "cloud" : Boolean(keys?.cloud);
-  const needs: Need[] = enabled || !current ? [] : [
+  const needs: Need[] = enabled || !current || engineUnsupported ? [] : [
     ...(!recordingReady ? [{ id: "recording", text: c.recordingOff, action: onOpenScreenRecording ? { label: c.openRecording, run: onOpenScreenRecording } : undefined }] : []),
     ...(!keysReady ? [{ id: "model", text: c.modelMissing, action: onOpenAiSettings ? { label: c.connectKey, run: onOpenAiSettings } : undefined }] : []),
   ];
@@ -260,13 +263,13 @@ export function MemorySettings({ client, onOpenAiSettings, onOpenScreenRecording
         </div>
         <div className="ctrl"><Toggle checked={enabled} disabled={busy || !current || (!enabled && !canTurnOn)} ariaLabel={c.switchLabel} ariaDescribedBy={switchDescriptionId} onChange={(next) => void configure(next)} /></div>
       </div>
-      {current?.supported === false && <MemoryRuntimeInstall ko={ko} onReady={engineReady} />}
+      {current?.supported === false && <MemoryRuntimeInstall ko={ko} onReady={engineReady} onUnsupported={noteUnsupported} />}
       {!enabled && current && needs.length > 0 && <div className="settings-row">
         <div><div className="lbl">{c.needsTitle}</div>
           <ul className="memory-settings__needs">{needs.map((item) => <li key={item.id} className="desc"><span>{item.text}</span>
             {item.action ? <button type="button" className="settings-inline-link" onClick={item.action.run}>{item.action.label}</button> : null}</li>)}</ul></div>
       </div>}
-      {current && keysReady && <div className="settings-row">
+      {current && keysReady && !engineUnsupported && <div className="settings-row">
         <div>{routeChoice ? <label className="lbl" htmlFor="memory-route">{c.route}</label> : <div className="lbl">{c.route}</div>}
           <div className="desc">{cloudRoute ? c.routeCloudDesc : c.routeOwnDesc + (keys?.cloud ? "" : c.routeOwnHint)}</div>
           {enabled && d ? <div className="desc memory-settings__meta">{c.usageToday(d.writes_day, d.writes_day_limit)}</div> : null}</div>
